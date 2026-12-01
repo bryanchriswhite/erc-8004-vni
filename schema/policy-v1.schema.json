@@ -59,14 +59,14 @@
       ]
     },
     "challengeKind": {
-      "description": "Network-defined kind tag, e.g. keccak256(\"rpc-equivalence-v1\"). 32-byte hex value. bytes32 on the wire.",
+      "description": "Network-defined kind tag, e.g. keccak256(\"rpc-equivalence-v1\"). 32-byte lowercase hex value. bytes32 on the wire.",
       "type": "string",
-      "pattern": "^0x[0-9a-fA-F]{64}$"
+      "pattern": "^0x[0-9a-f]{64}$"
     },
     "extensions": {
-      "description": "Network-specific opaque field. For canonical policies this MUST decode to empty (the zero-length byte string, hex \"0x\"). Network-aware clients MAY pack additional ABI-encoded fields here. A network MUST return false from supportsPolicy() for any non-empty extensions it does not understand.",
+      "description": "Network-specific opaque field. For canonical policies this MUST decode to empty (the zero-length byte string, hex \"0x\"). Lowercase hex only. Network-aware clients MAY pack additional ABI-encoded fields here. A network MUST return false from supportsPolicy() for any non-empty extensions it does not understand.",
       "type": "string",
-      "pattern": "^0x([0-9a-fA-F]{2})*$",
+      "pattern": "^0x([0-9a-f]{2})*$",
       "default": "0x"
     }
   },

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/pokt-network/erc-8004-vni/main/schema/policy-v1.schema.json",
+  "$id": "urn:erc-8294:policy-v1",
   "title": "VNI SelectionPolicy v1",
-  "description": "Canonical SelectionPolicy for the ERC-8004 Validation Network Interface (VNI), Draft v0.2. This schema describes the logical decoding of the ABI-encoded `policy` bytes passed to IValidationNetwork.submit()/supportsPolicy()/quote(). The on-chain wire format is the ABI encoding of the SelectionPolicy struct; this JSON Schema documents the field semantics, types, and the constraints expressible without cross-field arithmetic. Cross-field constraints (minOperators <= selectionSize, minResponses <= selectionSize) are NORMATIVE in the spec but not enforceable by JSON Schema alone; see allOf notes below.",
+  "description": "Canonical SelectionPolicy for ERC-8294 (Validation Network for ERC-8004). This schema describes the logical decoding of the ABI-encoded `policy` bytes passed to IValidationNetwork.submit()/supportsPolicy()/quote(). The on-chain wire format is the ABI encoding of the SelectionPolicy struct; this JSON Schema documents the field semantics, types, and the constraints expressible without cross-field arithmetic. Cross-field constraints (minOperators <= selectionSize, minResponses <= selectionSize) are NORMATIVE in the spec but not enforceable by JSON Schema alone; see allOf notes below.",
   "type": "object",
   "required": [
     "version",
@@ -41,7 +41,10 @@
     },
     "deadlineSeconds": {
       "description": "Wall-clock budget in seconds from submit() to aggregated response. uint64 on the wire. Values above 2^53-1 cannot be represented exactly as a JSON number; serializers MAY encode this field as a decimal string for off-chain transport.",
-      "type": ["integer", "string"],
+      "type": [
+        "integer",
+        "string"
+      ],
       "minimum": 0,
       "maximum": 18446744073709551615,
       "pattern": "^[0-9]+$"
@@ -49,7 +52,11 @@
     "verdictMode": {
       "description": "Aggregation rule. 0 = any-pass, 1 = majority, 2 = unanimous. uint8 on the wire.",
       "type": "integer",
-      "enum": [0, 1, 2]
+      "enum": [
+        0,
+        1,
+        2
+      ]
     },
     "challengeKind": {
       "description": "Network-defined kind tag, e.g. keccak256(\"rpc-equivalence-v1\"). 32-byte hex value. bytes32 on the wire.",

@@ -236,7 +236,7 @@ Networks MAY reuse a profile identifier already defined by another standard when
 
 ### Validation Lifecycle
 
-A request has two observable layers of lifecycle state: ERC-8004 registry state and validation-network-local state. The ERC-8004 Validation Registry is the canonical source for the final `response`, `responseHash`, `tag`, and `lastUpdate`. VNI events and `status()` provide additional observability for clients and indexers while the request is in flight.
+A request has two observable layers of lifecycle state: ERC-8004 registry state and validation-network-local state. The ERC-8004 Validation Registry is the canonical source for the final `response`, `responseHash`, `tag`, and `lastUpdate`, subject to the single-terminal-response rule below. VNI events and `status()` provide additional observability for clients and indexers while the request is in flight.
 
 A conforming network SHOULD expose the following lifecycle progression:
 
@@ -248,7 +248,7 @@ A conforming network SHOULD expose the following lifecycle progression:
 
 These stages map onto `status()` as follows: Unknown is state 0, Accepted and Validators selected are both state 1, Responded is state 2, and Failed terminal is state 3. `validatorCount` MUST be the number of validators selected for the request, that is the length of the `validators` array emitted in `ValidatorsSelected`, and MUST NOT be the number of validators that have responded. It is 0 until validators are selected, so within state 1 it distinguishes Accepted (0) from Validators selected (N).
 
-A conforming network MUST write at most one terminal `validationResponse` per `requestHash`. If more than one terminal response exists for a `requestHash`, clients and indexers MUST treat the first one (lowest `lastUpdate`) as canonical. Networks MAY retain or publish late attestations for auditability, but these do not change the canonical result.
+A conforming network MUST write at most one terminal `validationResponse` per `requestHash`. ERC-8004 lets `validationResponse()` be called more than once and overwrites the stored values, so `getValidationStatus()` returns the latest write, and `lastUpdate` can tie within a block. If more than one terminal response exists for a `requestHash`, clients and indexers MUST treat as canonical the first terminal `ValidationResponse` event for that `requestHash`, ordered by (block number, log index), even where `getValidationStatus()` returns a later write. Every indexer then computes the same answer, and a result cannot be overturned by a later write. Networks MAY retain or publish late attestations for auditability, but these do not change the canonical result.
 
 ### Operator Diversity
 

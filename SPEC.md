@@ -332,6 +332,11 @@ The `attestationsRoot` is a Merkle root over the attestations, included so a hol
 - Each internal node is `keccak256(abi.encodePacked(min(a, b), max(a, b)))`, where `a` and `b` are its two children compared as unsigned 256-bit integers. This commutative construction lets an inclusion proof be checked with OpenZeppelin's `MerkleProof.verify`.
 - When a level has an odd number of nodes, the last node is promoted to the next level unchanged. It is not duplicated.
 - For a response containing exactly one attestation, `attestationsRoot` is that attestation's leaf.
+- For a response containing no attestations (for example a `vni:timeout` response), `attestationsRoot` MUST be `bytes32(0)`.
+
+A response MUST NOT contain more than one attestation per `validator`. A response that does is invalid: its leaves have no defined order, and the duplicate would count twice toward `minResponses` and the verdict.
+
+Verifiers MUST compute each leaf from the attestation's own fields and MUST NOT accept a supplied leaf value. An inclusion proof only binds the attestation it was computed from.
 
 Worked example with two attestations. Both share `requestHash = keccak256("example-request")`, `agentId = 42`, `verdict = 100`, `evidenceHash = keccak256("example-evidence")`, `issuedAt = 1745870000`, `challengeKind = keccak256("rpc-equivalence-v1")` and `nonceHash = 0x00…00`. They differ only in `validator`.
 
@@ -346,6 +351,35 @@ leaf(validator 0x2222222222222222222222222222222222222222)
 
 attestationsRoot     = keccak256(0x6f74…c01e || 0x9cfa…f5ee)
                      = 0x228497f1e0f097350a36cdde54c22188849472aa4624e06848d1ba3bbb0253fe
+```
+
+Three-leaf test vector. In the two-leaf example, address order and hash order coincide and there is no odd node, so an implementation that sorts leaves by hash or duplicates the odd node still reproduces it. This vector distinguishes them. It adds a third attestation with every field as in the worked example except `validator = 0x3333333333333333333333333333333333333333`.
+
+```text
+leaf1 (validator 0x1111111111111111111111111111111111111111)
+       = 0x6f7486e9797453ddfeb71e5ab6156a2fef3eb7d7a252cba21d3fbaff52d3c01e
+leaf2 (validator 0x2222222222222222222222222222222222222222)
+       = 0x9cfa3c503dd4726d70d14452040ba6cedaddeefa2a1ad2317215b0b1e8e5f5ee
+leaf3 (validator 0x3333333333333333333333333333333333333333)
+       = 0x1ed26bedcb24cb0481c9fecbd6cb7a56769f640cf8a7b48135ac577fe4af3d03
+
+node12 = hash(leaf1, leaf2)
+       = 0x228497f1e0f097350a36cdde54c22188849472aa4624e06848d1ba3bbb0253fe
+attestationsRoot = hash(node12, leaf3)      // leaf3 promoted unchanged
+       = 0xe589d75fba600cc5150db446d323f076fba80ba7c77d414781d1075d5d20041d
+
+where hash(a, b) = keccak256(abi.encodePacked(min(a, b), max(a, b)))
+
+Inclusion proofs (for MerkleProof.verify):
+  validator 0x1111…1111: [leaf2, leaf3]
+  validator 0x2222…2222: [leaf1, leaf3]
+  validator 0x3333…3333: [node12]
+
+Incorrect roots from common mistakes:
+  leaves sorted by hash instead of by validator
+       = 0xec288a1be092de4311ce86e181269cd493671750322e7b1f067061b61cdba670
+  odd node duplicated instead of promoted
+       = 0xfeaf3ef011861f2e8091a82d1255a92b4824cc04ebddd998da71fad63aeeb64f
 ```
 
 The aggregated `responseHash` written to the Validation Registry is the keccak256 of the canonical JSON serialization of this file ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) JSON Canonicalization Scheme (JCS)). The per-attestation `evidenceHash` is computed over the canonical, unframed evidence payload and is independent of any transport envelope used to store or retrieve that evidence.

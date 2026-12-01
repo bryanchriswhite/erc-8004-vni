@@ -296,7 +296,7 @@ The off-chain aggregated response file referenced by the `responseURI` argument 
 {
   "schema": "vni-aggregated-response/v1",
   "requestHash": "0x...",
-  "agentId": 42,
+  "agentId": "42",
   "policy": "0x...",
   "validators": ["0x...", "0x..."],
   "attestations": [
@@ -318,11 +318,11 @@ The off-chain aggregated response file referenced by the `responseURI` argument 
 
 The `verdictMode` field uses the same `0|1|2` encoding as `SelectionPolicy.verdictMode`.
 
-The `agentId` field is the ERC-8004 `agentId` for the request, included so that each attestation's signed struct can be recomputed from the file alone.
+The `agentId` field is the ERC-8004 `agentId` for the request, included so that each attestation's signed struct can be recomputed from the file alone. It MUST be encoded as a JSON string holding the base-10 representation of the `uint256` value, with no leading zeros, sign or whitespace. JCS serializes JSON numbers as IEEE-754 doubles, so an `agentId` above 2^53 encoded as a number would lose precision and different implementations would produce different `responseHash` values.
 
 The `validators` array lists exactly the validators that responded, in the same order as `attestations`, so it equals the list of `attestations[].validator` values. The full selected set is available from the `ValidatorsSelected` event.
 
-Each `signature` is a 65-byte ECDSA signature `r || s || v` with `v` in `{27, 28}`, over the EIP-712 digest `keccak256(0x19 || 0x01 || domainSeparator || hashStruct(Attestation))`. When `validator` is a contract, the signature is verified with [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature(digest, signature)` instead.
+Each `signature` is over the EIP-712 digest `keccak256(0x19 || 0x01 || domainSeparator || hashStruct(Attestation))`. When `validator` is an externally owned account, `signature` MUST be a 65-byte ECDSA signature `r || s || v` with `v` in `{27, 28}` and `s` in the lower half of the secp256k1 curve order (`s <= n/2`). Every ECDSA signature has a second valid form with high `s`; requiring low `s` keeps a single valid encoding, so the same result cannot produce two different `responseHash` values. When `validator` is a contract, `signature` is arbitrary bytes and is verified with [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature(digest, signature)`. Verifiers MUST first try ECDSA recovery and, if that does not recover `validator` and `validator` has code, MUST then call `isValidSignature`, as OpenZeppelin `SignatureChecker` does. When `validator` has no code, verifiers MUST reject a signature with high `s`.
 
 All byte strings in the file, including `policy` (the ABI-encoded policy bytes), hashes and signatures, MUST be encoded as lowercase hexadecimal with a `0x` prefix. Addresses MUST be lowercase and MUST NOT use [ERC-55](https://eips.ethereum.org/EIPS/eip-55) mixed-case checksums, because JCS does not normalize letter case and a checksummed address would change `responseHash`.
 

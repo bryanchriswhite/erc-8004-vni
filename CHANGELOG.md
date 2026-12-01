@@ -4,10 +4,55 @@ All notable changes to the ERC-8004 Validation Network Interface (VNI) specifica
 are documented in this file.
 
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-This spec uses Draft `v0.x` versioning until a frozen `v1`; while in draft, the
-spec does not state a literal `interfaceId` (see SPEC.md → Interface Detection).
+This spec uses Draft `v0.x` versioning until a frozen `v1`. The spec states the
+current `interfaceId` (`0x63f3aaf9`); it changes if the interface's functions change
+(see SPEC.md → Interface Detection).
 
 ## [Unreleased]
+
+### Fixes from Bryan's review
+
+Wording from Bryan's review of
+[ethereum/ERCs#1808](https://github.com/ethereum/ERCs/pull/1808#issuecomment-7289829566),
+proposed ahead of upstream. `erc-8294.md` and `schema/policy-v1.schema.json` therefore
+differ from upstream `4655be2` on this branch. All test vectors were recomputed.
+
+- **`attestationsRoot`.** At most one attestation per `validator`; `bytes32(0)` for a
+  response with no attestations; verifiers MUST compute leaves from attestation fields
+  and MUST NOT accept a supplied leaf. Added a three-leaf test vector with inclusion
+  proofs and the roots produced by sorting by hash or duplicating the odd node.
+- **`status()`.** `validatorCount` MUST be the selected count, not the responder count.
+- **File must match the chain.** Networks MUST write a file whose `aggregatedVerdict`
+  equals the `response` passed to `validationResponse()` and whose `policy` equals the
+  `RequestAccepted` policy. Verifiers MUST treat a response as invalid if either differs
+  from the canonical `ValidationResponse` event / `RequestAccepted` policy, if a `vni:ok`
+  verdict does not recompute from `attestations` under the policy's `verdictMode`, or if
+  a failure-tagged response has a verdict other than 0.
+- **Policy validity.** `verdictMode > 2` and `deadlineSeconds == 0` are invalid. A network
+  MUST refuse (not ignore) non-empty `extensions` it does not understand; the Rationale
+  and schema now agree.
+- **`agentId`** in the aggregated-response file is a base-10 JSON string (JCS numbers
+  lose precision above 2^53).
+- **Signatures.** EOA signatures are 65-byte `r || s || v` with low `s`; contract
+  validators use arbitrary-length ERC-1271 signatures. Verifiers try ECDSA first, then
+  ERC-1271 if the validator has code.
+- **Canonical write.** Replaced "lowest `lastUpdate`" with the first terminal
+  `ValidationResponse` event by (block number, log index); ERC-8004 overwrites stored
+  responses and `lastUpdate` can tie within a block.
+- **Front-running `submit()`.** `submit()` MUST revert `NotAgentOperator` unless
+  `msg.sender` is the owner or an approved operator of `agentId` in the Identity Registry.
+  `IValidationRegistryView` gains `getIdentityRegistry()`. Rationale entry added.
+- **`getSummary()`.** Consumers of the Validation Registry's `getSummary()` MUST filter
+  on `tag = "vni:ok"`.
+- **Policy encoding.** `policy` bytes are pinned to tuple-wrapped
+  `abi.encode(SelectionPolicy)` (320 bytes for empty `extensions`), with a test vector.
+- **Nonce.** States the binding's purpose (stopping a challenge answer being reused in a
+  later request), requires the nonce to commit to `requestHash` and the network to
+  publish the commitment inputs (e.g. `salt`) to verifiers, and defines
+  `nonceHash = 0x00…00` when no nonce is issued. Security Considerations → Replay updated.
+- **Nits.** Published `interfaceId` `0x63f3aaf9`; schema hex patterns are lowercase-only;
+  removed the undefined `requestURI` format from Backwards Compatibility; "any value other
+  than `OUT_OF_BAND_PRICE`" replaces "finite".
 
 ### Added
 - **ERC-165 conformance is now normative.** `IValidationNetwork` inherits `IERC165`;
@@ -15,9 +60,9 @@ spec does not state a literal `interfaceId` (see SPEC.md → Interface Detection
   `0x01ffc9a7` (`type(IERC165).interfaceId`) and `type(IValidationNetwork).interfaceId`,
   MUST return false for `0xffffffff`, and SHOULD answer in at most 30,000 gas. This is
   the canonical way a client detects that an ERC-8004 `validatorAddress` is a VNI
-  network, and it removes any need for a separate validation-network registry. The
-  spec does not state a literal `interfaceId`. As of the `4655be2` sync these rules
-  live in their own **Interface Detection** section; Backwards Compatibility refers to it.
+  network, and it removes any need for a separate validation-network registry. As of
+  the `4655be2` sync these rules live in their own **Interface Detection** section;
+  Backwards Compatibility refers to it.
 - **Identity definitions.** Distinguish validation network, validator, and operator so
   `minOperators` is not misread as a validator count.
 - **Validation lifecycle.** Document the Unknown → Accepted → Validators-selected →

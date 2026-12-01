@@ -40,17 +40,17 @@
       "maximum": 255
     },
     "deadlineSeconds": {
-      "description": "Wall-clock budget in seconds from submit() to aggregated response. uint64 on the wire. Values above 2^53-1 cannot be represented exactly as a JSON number; serializers MAY encode this field as a decimal string for off-chain transport.",
+      "description": "Wall-clock budget in seconds from submit() to aggregated response. MUST be >= 1; a policy with 0 is invalid. uint64 on the wire. Values above 2^53-1 cannot be represented exactly as a JSON number; serializers MAY encode this field as a decimal string for off-chain transport.",
       "type": [
         "integer",
         "string"
       ],
-      "minimum": 0,
+      "minimum": 1,
       "maximum": 18446744073709551615,
-      "pattern": "^[0-9]+$"
+      "pattern": "^[1-9][0-9]*$"
     },
     "verdictMode": {
-      "description": "Aggregation rule. 0 = any-pass, 1 = majority, 2 = unanimous. uint8 on the wire.",
+      "description": "Aggregation rule. 0 = any-pass, 1 = majority, 2 = unanimous. Any other value is invalid. uint8 on the wire.",
       "type": "integer",
       "enum": [
         0,
@@ -64,7 +64,7 @@
       "pattern": "^0x[0-9a-fA-F]{64}$"
     },
     "extensions": {
-      "description": "Network-specific opaque field. For canonical policies this MUST decode to empty (the zero-length byte string, hex \"0x\"). Network-aware clients MAY pack additional ABI-encoded fields here; canonical decoders ignore the remainder.",
+      "description": "Network-specific opaque field. For canonical policies this MUST decode to empty (the zero-length byte string, hex \"0x\"). Network-aware clients MAY pack additional ABI-encoded fields here. A network MUST return false from supportsPolicy() for any non-empty extensions it does not understand.",
       "type": "string",
       "pattern": "^0x([0-9a-fA-F]{2})*$",
       "default": "0x"

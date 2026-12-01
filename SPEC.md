@@ -211,8 +211,8 @@ struct SelectionPolicy {
     uint8 selectionSize;    // N: number of validators to select; MUST be >= 1
     uint8 minOperators;     // D: minimum distinct operators across the selected set; MUST be >= 1 and <= N
     uint8 minResponses;     // M: minimum attestations required for a valid aggregated response; MUST be >= 1 and <= N
-    uint64 deadlineSeconds; // Wall-clock budget from submit() to aggregated response
-    uint8 verdictMode;      // 0=any-pass, 1=majority, 2=unanimous
+    uint64 deadlineSeconds; // Wall-clock budget from submit() to aggregated response; MUST be >= 1
+    uint8 verdictMode;      // 0=any-pass, 1=majority, 2=unanimous; MUST be <= 2
     bytes32 challengeKind;  // Network-defined kind tag (e.g. keccak256("rpc-equivalence"))
     bytes extensions;       // Network-specific opaque field; MUST decode to empty for canonical policies
 }
@@ -222,7 +222,9 @@ Networks MUST treat any policy whose version they do not recognize as unsupporte
 
 The canonical JSON schema for the logical decoding of `SelectionPolicy` is [`policy-v1.schema.json`](./schema/policy-v1.schema.json). It documents field semantics and the constraints expressible in JSON Schema; the cross-field constraints `minOperators <= selectionSize` and `minResponses <= selectionSize` are normative in this section even though JSON Schema cannot enforce them.
 
-`deadlineSeconds` is measured against `block.timestamp`, from the block of the `submit()` transaction to the block of the terminal `validationResponse`. `selectionSize`, `minOperators` and `minResponses` MUST each be at least 1. A policy with any of them set to 0, or with `minOperators > selectionSize` or `minResponses > selectionSize`, is invalid: `supportsPolicy()` MUST return false and `submit()` MUST revert `PolicyNotSupported`.
+`deadlineSeconds` is measured against `block.timestamp`, from the block of the `submit()` transaction to the block of the terminal `validationResponse`. `selectionSize`, `minOperators`, `minResponses` and `deadlineSeconds` MUST each be at least 1, and `verdictMode` MUST be 0, 1 or 2. A policy with any of the first four set to 0, with `verdictMode > 2`, or with `minOperators > selectionSize` or `minResponses > selectionSize`, is invalid: `supportsPolicy()` MUST return false and `submit()` MUST revert `PolicyNotSupported`.
+
+A network MUST return false from `supportsPolicy()`, and `submit()` MUST revert `PolicyNotSupported`, for any policy whose `extensions` is non-empty and which the network does not understand. A network MUST NOT silently ignore extensions: the caller would believe an extra requirement was applied when it was not.
 
 ### Verification Profile
 
@@ -475,7 +477,7 @@ Each network documents the verification semantics of the kinds it supports. This
 
 **Why `agentId` stays `uint256`.** This interface keeps `agentId` as ERC-8004's `uint256` (the [ERC-721](https://eips.ethereum.org/EIPS/eip-721) `tokenId` assigned by the Identity Registry). Composition with related agent-identity schemes happens at the application or registry layer — VNI does not need to redefine the identifier type to accommodate alternative resolution paths. The `verificationProfile()` introspection surface provides the hook for compositions of this kind.
 
-**Why the extensions field in SelectionPolicy.** Networks need room to evolve. Canonical policies decode `extensions` to empty and ignore the rest; network-aware clients can pack additional fields without breaking compatibility.
+**Why the extensions field in SelectionPolicy.** Networks need room to evolve. Canonical policies carry empty `extensions`; network-aware clients can pack additional fields without breaking compatibility. A network that does not understand a non-empty `extensions` refuses the policy rather than ignoring it, so a client never believes a requirement was applied when it was not.
 
 **Why mandatory addressee verification on submit().** Without an explicit check, a third party who watches the Validation Registry can call any network's `submit()` for a `requestHash` that was registered with a different `validatorAddress`. The network has no contract-level signal that it is not the legitimate addressee and may burn resources on a request it should never have accepted. Requiring `submit()` to read `getValidationStatus(requestHash)` and revert with `NotAddressee` if the recorded `validatorAddress` is not `address(this)` closes the griefing path at the interface layer rather than relying on per-network convention. Bundling the registry `validationRequest()` and network `submit()` calls, where available, also minimizes the window in which a client can accidentally submit against stale or unintended registry state.
 

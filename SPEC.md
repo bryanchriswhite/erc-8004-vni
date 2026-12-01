@@ -151,7 +151,8 @@ interface IValidationNetwork is IERC165 {
 
     /// @notice Status of an in-flight or completed request.
     /// @return state 0=unknown, 1=pending (accepted or validators selected), 2=responded, 3=failed
-    /// @return validatorCount Number of validators selected; 0 before selection.
+    /// @return validatorCount Number of validators selected for the request (the size of the
+    ///         set emitted in ValidatorsSelected), not the number that have responded; 0 before selection.
     /// @return responseAggregated Whether validationResponse() has been written to the Validation Registry.
     ///         MUST be true in states 2 (responded) and 3 (failed), since both are terminal
     ///         writes, and false in states 0 and 1.
@@ -243,7 +244,7 @@ A conforming network SHOULD expose the following lifecycle progression:
 4. **Responded** — the network has aggregated enough attestations and called `validationResponse()` with `tag = "vni:ok"`.
 5. **Failed terminal** — the network has called `validationResponse()` with a non-`vni:ok` tag such as `vni:timeout`, `vni:insufficient-operators`, or `vni:cancelled`.
 
-These stages map onto `status()` as follows: Unknown is state 0, Accepted and Validators selected are both state 1, Responded is state 2, and Failed terminal is state 3. `validatorCount` is 0 until validators are selected, so within state 1 it distinguishes Accepted (0) from Validators selected (N).
+These stages map onto `status()` as follows: Unknown is state 0, Accepted and Validators selected are both state 1, Responded is state 2, and Failed terminal is state 3. `validatorCount` MUST be the number of validators selected for the request, that is the length of the `validators` array emitted in `ValidatorsSelected`, and MUST NOT be the number of validators that have responded. It is 0 until validators are selected, so within state 1 it distinguishes Accepted (0) from Validators selected (N).
 
 A conforming network MUST write at most one terminal `validationResponse` per `requestHash`. If more than one terminal response exists for a `requestHash`, clients and indexers MUST treat the first one (lowest `lastUpdate`) as canonical. Networks MAY retain or publish late attestations for auditability, but these do not change the canonical result.
 
@@ -383,6 +384,11 @@ Incorrect roots from common mistakes:
 ```
 
 The aggregated `responseHash` written to the Validation Registry is the keccak256 of the canonical JSON serialization of this file ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) JSON Canonicalization Scheme (JCS)). The per-attestation `evidenceHash` is computed over the canonical, unframed evidence payload and is independent of any transport envelope used to store or retrieve that evidence.
+
+`responseHash` proves the file was not altered after it was written; it does not prove the file agrees with the chain. Nothing on chain reads the file, so agreement is a duty of the network that writes it and of whoever verifies it:
+
+- A network MUST write a file whose `aggregatedVerdict` equals the `response` it passes to `validationResponse()`, and whose `policy` equals the `policy` emitted in `RequestAccepted` for the same `requestHash`.
+- A verifier MUST treat a response as invalid if its file's `aggregatedVerdict` differs from the `response` in the canonical `ValidationResponse` event for the `requestHash` (see Validation Lifecycle), if its `policy` differs from the `policy` emitted in `RequestAccepted`, if the canonical event's `tag` is `vni:ok` and recomputing the verdict from `attestations` under the policy's `verdictMode` (see Aggregated Verdict) does not give `aggregatedVerdict`, or if the canonical event's `tag` is not `vni:ok` and `aggregatedVerdict` is not 0.
 
 ### Response URI Semantics
 

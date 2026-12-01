@@ -73,6 +73,8 @@ interface IValidationRegistryView {
         string memory tag,
         uint256 lastUpdate
     );
+
+    function getIdentityRegistry() external view returns (address identityRegistry);
 }
 
 /// @notice ERC-165 standard interface detection.
@@ -107,7 +109,17 @@ interface IValidationNetwork is IERC165 {
     ///      and verify that the returned validatorAddress equals address(this). If it does
     ///      not, implementations MUST revert with NotAddressee(requestHash). This check
     ///      prevents griefing where a third party burns a network's resources on requests
-    ///      addressed to a different validator. Callers SHOULD register validationRequest()
+    ///      addressed to a different validator.
+    ///
+    ///      Implementations MUST also revert with NotAgentOperator(requestHash, msg.sender)
+    ///      unless msg.sender is the owner of the agentId returned by getValidationStatus(),
+    ///      or an operator approved for it (getApproved(agentId) or
+    ///      isApprovedForAll(owner, msg.sender)), in the Identity Registry returned by
+    ///      IValidationRegistryView(validationRegistry()).getIdentityRegistry(). This is the
+    ///      same authorization ERC-8004 applies to validationRequest(). It prevents a third
+    ///      party from front-running the owner's submit() with a weaker policy.
+    ///
+    ///      Callers SHOULD register validationRequest()
     ///      and call submit() in the same transaction or otherwise ensure submit() observes
     ///      the intended validatorAddress before the network begins work.
     ///
@@ -164,6 +176,9 @@ interface IValidationNetwork is IERC165 {
 
     /// @notice Reverted by submit() when getValidationStatus(requestHash).validatorAddress != address(this).
     error NotAddressee(bytes32 requestHash);
+
+    /// @notice Reverted by submit() when msg.sender is neither the owner nor an approved operator of the request's agentId.
+    error NotAgentOperator(bytes32 requestHash, address caller);
 
     /// @notice Reverted by submit() when called twice for the same requestHash.
     error AlreadySubmitted(bytes32 requestHash);
@@ -480,6 +495,8 @@ Each network documents the verification semantics of the kinds it supports. This
 **Why the extensions field in SelectionPolicy.** Networks need room to evolve. Canonical policies carry empty `extensions`; network-aware clients can pack additional fields without breaking compatibility. A network that does not understand a non-empty `extensions` refuses the policy rather than ignoring it, so a client never believes a requirement was applied when it was not.
 
 **Why mandatory addressee verification on submit().** Without an explicit check, a third party who watches the Validation Registry can call any network's `submit()` for a `requestHash` that was registered with a different `validatorAddress`. The network has no contract-level signal that it is not the legitimate addressee and may burn resources on a request it should never have accepted. Requiring `submit()` to read `getValidationStatus(requestHash)` and revert with `NotAddressee` if the recorded `validatorAddress` is not `address(this)` closes the griefing path at the interface layer rather than relying on per-network convention. Bundling the registry `validationRequest()` and network `submit()` calls, where available, also minimizes the window in which a client can accidentally submit against stale or unintended registry state.
+
+**Why only the agent's owner or operator may call submit().** `submit()` carries the policy, and the first accepted submission for a `requestHash` wins (`AlreadySubmitted`). If any caller could submit, a third party watching the mempool could see a `validationRequest()` and call `submit()` first with a cheap Tier-1 policy; the owner's own submission would then fail and a high-assurance request would silently become a cheap one. Bundling both calls in one transaction does not help an externally owned account, because ERC-8004 requires the owner or operator to be `msg.sender` of `validationRequest()`. Restricting `submit()` to the same owner-or-operator set closes the path without changing the request format. A service that submits on the owner's behalf (a gas sponsor, meta-transaction forwarder or automation bot) has to be an approved operator of the `agentId` in the Identity Registry. A later revision could add an alternative path in which the request payload commits to `keccak256(policy)` and anyone may deliver the committed policy.
 
 **Why binary aggregated verdicts.** A spectrum verdict (e.g., the mean of received attestations) collapses the timeout case into the success case: a timeout that produced no attestations is indistinguishable from "every validator returned 0," and a partial-response under spectrum mode is indistinguishable from a full-response with low scores. Binary verdicts plus an explicit tag vocabulary preserve that distinction without forcing every generic client to branch on `verdictMode` to interpret `aggregatedVerdict`. Spectrum verdicts may be revisited in a follow-on extension.
 

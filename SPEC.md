@@ -235,6 +235,27 @@ struct SelectionPolicy {
 
 Networks MUST treat any policy whose version they do not recognize as unsupported and `supportsPolicy()` MUST return false.
 
+The `policy` bytes passed to `submit()`, `quote()` and `supportsPolicy()`, and emitted in `RequestAccepted`, MUST be `abi.encode(p)` where `p` is a `SelectionPolicy` struct value. Because the struct contains `bytes`, this tuple-wrapped encoding begins with a 32-byte offset (`0x20`) to the struct body; it is not the flat encoding of the fields as separate arguments (`abi.encode(p.version, p.selectionSize, …)`), which omits that offset. For a policy with empty `extensions`, the tuple-wrapped encoding is 320 bytes and the flat encoding 288 bytes. Networks MUST NOT accept the flat encoding.
+
+Encoding test vector for `version = 1`, `selectionSize = 5`, `minOperators = 3`, `minResponses = 4`, `deadlineSeconds = 120`, `verdictMode = 1`, `challengeKind = 0x00…00`, `extensions = 0x` (the example in the canonical JSON schema), shown as 32-byte words:
+
+```text
+abi.encode(policy) (320 bytes)
+  0x0000000000000000000000000000000000000000000000000000000000000020  // offset to struct
+    0000000000000000000000000000000000000000000000000000000000000001  // version
+    0000000000000000000000000000000000000000000000000000000000000005  // selectionSize
+    0000000000000000000000000000000000000000000000000000000000000003  // minOperators
+    0000000000000000000000000000000000000000000000000000000000000004  // minResponses
+    0000000000000000000000000000000000000000000000000000000000000078  // deadlineSeconds
+    0000000000000000000000000000000000000000000000000000000000000001  // verdictMode
+    0000000000000000000000000000000000000000000000000000000000000000  // challengeKind
+    0000000000000000000000000000000000000000000000000000000000000100  // offset to extensions
+    0000000000000000000000000000000000000000000000000000000000000000  // extensions length
+
+keccak256(abi.encode(policy))
+  = 0xdc2eccbd195f8dc5fabc30f09d75a30b4e8eb256eb6fd6eb0dcd518ed42657c0
+```
+
 The canonical JSON schema for the logical decoding of `SelectionPolicy` is [`policy-v1.schema.json`](./schema/policy-v1.schema.json). It documents field semantics and the constraints expressible in JSON Schema; the cross-field constraints `minOperators <= selectionSize` and `minResponses <= selectionSize` are normative in this section even though JSON Schema cannot enforce them.
 
 `deadlineSeconds` is measured against `block.timestamp`, from the block of the `submit()` transaction to the block of the terminal `validationResponse`. `selectionSize`, `minOperators`, `minResponses` and `deadlineSeconds` MUST each be at least 1, and `verdictMode` MUST be 0, 1 or 2. A policy with any of the first four set to 0, with `verdictMode > 2`, or with `minOperators > selectionSize` or `minResponses > selectionSize`, is invalid: `supportsPolicy()` MUST return false and `submit()` MUST revert `PolicyNotSupported`.
@@ -299,11 +320,11 @@ Attestation {
     bytes32 evidenceHash;   // keccak256 of canonical, unframed off-chain evidence payload
     uint64 issuedAt;        // unix seconds, validator's view
     bytes32 challengeKind;  // copied from policy
-    bytes32 nonceHash;      // keccak256 of the network-issued nonce, if any; see below
+    bytes32 nonceHash;      // keccak256 of the network-issued nonce, or 0x00..00 if none; see below
 }
 ```
 
-When a network issues a nonce for a request, the nonce MUST be bound to that request's `requestHash`, so that an attestation produced for one request cannot be replayed against another.
+`requestHash` is a field of the signed `Attestation`, so an attestation produced for one request never verifies for another, with or without a nonce. The nonce serves a different purpose: it is the network-issued challenge an agent may have to answer (for example the nonce the agent signs under `identity-control-v1`), and binding it to the request stops the agent's answer from being reused in a later request. When a network issues a nonce for a request, the nonce MUST commit to that request's `requestHash`, for example `nonce = keccak256(abi.encodePacked(requestHash, salt))` with a network-chosen `salt`, and the network MUST make `salt` (or its other commitment inputs) available to verifiers, for example in the request `payload` or the aggregated response file, so that they can check the commitment. `nonceHash` is `keccak256(nonce)`. When no nonce is issued, `nonceHash` MUST be `0x0000000000000000000000000000000000000000000000000000000000000000`.
 
 The off-chain aggregated response file referenced by the `responseURI` argument of `validationResponse` (and emitted in ERC-8004's `ValidationResponse` event) MUST contain:
 
@@ -442,6 +463,8 @@ Networks MAY define additional tag values for network-specific outcomes; non-nor
 
 A client interpreting an aggregated response MUST treat any tag other than `vni:ok` as a non-meaningful verdict regardless of the numeric value, and MUST NOT use the verdict to update reputation or downstream state.
 
+Failure tags carry `response = 0`, and the ERC-8004 Validation Registry's `getSummary()` averages every matching response, so an unfiltered summary counts a timeout or cancellation as a failed validation. Consumers of the Validation Registry's `getSummary()` for a validation network MUST pass `tag = "vni:ok"`.
+
 ### Payment Lifecycle
 
 `quote(policy)` is a pre-flight pricing and ETA signal for `submit()`. If `quote()` returns a finite `priceWei`, callers SHOULD expect to provide that amount as `msg.value` to `submit()` unless the network documents another payment path. If `quote()` returns `OUT_OF_BAND_PRICE`, payment discovery and settlement happen outside this interface through the network's documented channel.
@@ -532,7 +555,7 @@ Conformance is detectable via ERC-165, as defined in Interface Detection. A clie
 
 **Validator collusion.** Pseudo-random selection plus operator-diversity floor reduces but does not eliminate collusion risk. The on-chain audit trail (per-validator addresses in the aggregated response) lets clients build their own collusion detectors over time. The interface intentionally exposes the validator set rather than aggregating it away.
 
-**Replay.** Per-attestation `nonceHash` and `issuedAt` allow clients to enforce freshness windows. Binding the network-issued nonce to `requestHash`, as the Attestation Envelope requires, prevents cross-request replay.
+**Replay.** Because `requestHash` is part of the signed `Attestation`, an attestation cannot be replayed against a different request. Binding the network-issued nonce to `requestHash`, as the Attestation Envelope requires, additionally stops an agent's answer to one request's challenge from being reused in a later request. Per-attestation `nonceHash` and `issuedAt` allow clients to enforce freshness windows.
 
 **Stale attestations.** `issuedAt` is the validator's view, not the chain's. Clients should compare `issuedAt` against `lastUpdate` from the Validation Registry and reject responses with abnormal skew.
 
